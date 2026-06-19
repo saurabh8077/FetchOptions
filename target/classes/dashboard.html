@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Options Data Visualizer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        glass: 'rgba(255, 255, 255, 0.05)',
+                        glassBorder: 'rgba(255, 255, 255, 0.1)',
+                        ce: '#3b82f6', // blue
+                        pe: '#ef4444'  // red
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background: radial-gradient(circle at top left, #1e293b, #0f172a);
+            min-height: 100vh;
+        }
+        .glass-panel {
+            background: var(--tw-colors-glass);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--tw-colors-glassBorder);
+            border-radius: 1rem;
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+        }
+        select {
+            background: rgba(15, 23, 42, 0.8);
+            color: white;
+            border: 1px solid rgba(255,255,255,0.2);
+            padding: 0.5rem 1rem;
+            border-radius: 0.5rem;
+            outline: none;
+            transition: border-color 0.2s;
+            min-width: 140px;
+        }
+        select:focus {
+            border-color: #3b82f6;
+        }
+    </style>
+</head>
+<body class="text-slate-200 antialiased p-6">
+
+    <div class="max-w-7xl mx-auto space-y-6">
+        
+        <!-- Header -->
+        <header class="flex flex-col md:flex-row justify-between items-start md:items-center glass-panel p-6 gap-4">
+            <div>
+                <h1 class="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-purple-500">
+                    Options Data Visualizer
+                </h1>
+                <p class="text-slate-400 text-sm mt-1">Live from local Oracle Database</p>
+            </div>
+            
+            <div class="flex flex-wrap gap-4">
+                <div class="flex flex-col">
+                    <label class="text-xs text-slate-400 mb-1">Symbol</label>
+                    <select id="symbolSelect" onchange="onSymbolChange()">
+                        <option value="">Loading...</option>
+                    </select>
+                </div>
+                <div class="flex flex-col">
+                    <label class="text-xs text-slate-400 mb-1">Expiry Date</label>
+                    <select id="expirySelect" onchange="onExpiryChange()">
+                        <option value="">Select Symbol First</option>
+                    </select>
+                </div>
+                <div class="flex flex-col">
+                    <label class="text-xs text-slate-400 mb-1">Strike Price (For History)</label>
+                    <select id="strikeSelect" onchange="onStrikeChange()">
+                        <option value="">Select Expiry First</option>
+                    </select>
+                </div>
+            </div>
+        </header>
+
+        <!-- Historical Trend Charts -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- CE History -->
+            <div class="glass-panel p-6">
+                <h2 class="text-lg font-semibold mb-4 text-blue-400">CE Premium History (Day-wise)</h2>
+                <div class="relative h-80">
+                    <canvas id="ceHistoryChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Stock History -->
+            <div class="glass-panel p-6">
+                <h2 class="text-lg font-semibold mb-4 text-green-400">Underlying Stock History</h2>
+                <div class="relative h-80">
+                    <canvas id="stockHistoryChart"></canvas>
+                </div>
+            </div>
+
+            <!-- PE History -->
+            <div class="glass-panel p-6">
+                <h2 class="text-lg font-semibold mb-4 text-red-400">PE Premium History (Day-wise)</h2>
+                <div class="relative h-80">
+                    <canvas id="peHistoryChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Snapshot Charts Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            
+            <!-- OI Chart -->
+            <div class="glass-panel p-6">
+                <h2 class="text-lg font-semibold mb-4 text-white">Latest Open Interest by Strike</h2>
+                <div class="relative h-72">
+                    <canvas id="oiChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Volume Chart -->
+            <div class="glass-panel p-6">
+                <h2 class="text-lg font-semibold mb-4 text-white">Latest Traded Volume by Strike</h2>
+                <div class="relative h-72">
+                    <canvas id="volChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Premium Chart (Spans full width) -->
+            <div class="glass-panel p-6 lg:col-span-2">
+                <h2 class="text-lg font-semibold mb-4 text-white">Latest Closing Premium vs Strike Price</h2>
+                <div class="relative h-80">
+                    <canvas id="priceChart"></canvas>
+                </div>
+            </div>
+            
+        </div>
+    </div>
+
+    <script>
+        let oiChart, volChart, priceChart, ceHistoryChart, stockHistoryChart, peHistoryChart;
+        let globalOptionsData = [];
+
+        const commonOptions = {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { labels: { color: '#cbd5e1' } },
+                tooltip: { mode: 'index', intersect: false, backgroundColor: 'rgba(15, 23, 42, 0.9)' }
+            },
+            scales: {
+                x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } }
+            }
+        };
+
+        async function init() {
+            initCharts();
+            await fetchSymbols();
+        }
+
+        function initCharts() {
+            const ctxOI = document.getElementById('oiChart').getContext('2d');
+            oiChart = new Chart(ctxOI, { type: 'bar', data: { labels: [], datasets: [] }, options: commonOptions });
+
+            const ctxVol = document.getElementById('volChart').getContext('2d');
+            volChart = new Chart(ctxVol, { type: 'bar', data: { labels: [], datasets: [] }, options: commonOptions });
+
+            const ctxPrice = document.getElementById('priceChart').getContext('2d');
+            priceChart = new Chart(ctxPrice, {
+                type: 'line', data: { labels: [], datasets: [] },
+                options: { ...commonOptions, elements: { line: { tension: 0.4 }, point: { radius: 2 } } }
+            });
+
+            const historyOptions = {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#cbd5e1' } },
+                    tooltip: { 
+                        mode: 'index', 
+                        intersect: false, 
+                        backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                        callbacks: {
+                            label: function(context) {
+                                let label = context.dataset.label || '';
+                                if (label) {
+                                    label += ': ';
+                                }
+                                if (context.parsed.y !== null) {
+                                    label += context.parsed.y;
+                                }
+                                
+                                // Add open, high, low, close if it's the Premium dataset
+                                if (label.includes('Premium')) {
+                                    const rawData = context.chart.data.datasets[context.datasetIndex].rawData;
+                                    if (rawData && rawData[context.dataIndex]) {
+                                        const d = rawData[context.dataIndex];
+                                        label += `  (O: ${d.open}, H: ${d.high}, L: ${d.low}, C: ${d.price})`;
+                                    }
+                                }
+                                return label;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                    y: { 
+                        type: 'linear', display: true, position: 'left',
+                        ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' },
+                        title: { display: true, text: 'Premium', color: '#94a3b8' }
+                    },
+                    y1: {
+                        type: 'linear', display: true, position: 'right',
+                        ticks: { color: '#94a3b8' }, grid: { drawOnChartArea: false },
+                        title: { display: true, text: 'Volume', color: '#94a3b8' }
+                    }
+                }
+            };
+
+            const ctxCeHistory = document.getElementById('ceHistoryChart').getContext('2d');
+            ceHistoryChart = new Chart(ctxCeHistory, {
+                type: 'line', data: { labels: [], datasets: [] },
+                options: { ...historyOptions, elements: { line: { tension: 0.4 }, point: { radius: 4 } } }
+            });
+
+            const ctxStockHistory = document.getElementById('stockHistoryChart').getContext('2d');
+            stockHistoryChart = new Chart(ctxStockHistory, {
+                type: 'line', data: { labels: [], datasets: [] },
+                options: { ...historyOptions, elements: { line: { tension: 0.4 }, point: { radius: 4 } } }
+            });
+
+            const ctxPeHistory = document.getElementById('peHistoryChart').getContext('2d');
+            peHistoryChart = new Chart(ctxPeHistory, {
+                type: 'line', data: { labels: [], datasets: [] },
+                options: { ...historyOptions, elements: { line: { tension: 0.4 }, point: { radius: 4 } } }
+            });
+        }
+
+        async function fetchSymbols() {
+            try {
+                const res = await fetch('/api/symbols');
+                const symbols = await res.json();
+                const sel = document.getElementById('symbolSelect');
+                sel.innerHTML = '<option value="">Select a Symbol</option>' + 
+                    symbols.map(s => `<option value="${s}">${s}</option>`).join('');
+            } catch (e) {
+                console.error("Error fetching symbols", e);
+            }
+        }
+
+        async function onSymbolChange() {
+            const symbol = document.getElementById('symbolSelect').value;
+            const selExp = document.getElementById('expirySelect');
+            if (!symbol) {
+                selExp.innerHTML = '<option value="">Select Symbol First</option>';
+                return;
+            }
+            
+            selExp.innerHTML = '<option value="">Loading...</option>';
+            try {
+                const res = await fetch(`/api/expiries?symbol=${symbol}`);
+                const expiries = await res.json();
+                selExp.innerHTML = '<option value="">Select Expiry</option>' + 
+                    expiries.map(e => `<option value="${e}">${e}</option>`).join('');
+
+                // Clear stock history until an expiry is selected
+                stockHistoryChart.data.labels = [];
+                stockHistoryChart.data.datasets = [];
+                stockHistoryChart.update();
+            } catch (e) {
+                console.error("Error fetching expiries", e);
+            }
+        }
+
+        async function onExpiryChange() {
+            const symbol = document.getElementById('symbolSelect').value;
+            const expiry = document.getElementById('expirySelect').value;
+            if (!symbol || !expiry) return;
+
+            try {
+                const res = await fetch(`/api/options?symbol=${symbol}&expiry=${expiry}`);
+                globalOptionsData = await res.json();
+                
+                // Fetch stock history scoped to this specific expiry
+                const stockRes = await fetch(`/api/stockHistory?symbol=${symbol}&expiry=${expiry}`);
+                const stockData = await stockRes.json();
+                
+                const labels = stockData.map(d => d.timestamp);
+                const prices = stockData.map(d => d.price);
+                const volumes = stockData.map(d => d.volume);
+
+                stockHistoryChart.data.labels = labels;
+                stockHistoryChart.data.datasets = [
+                    { label: 'Stock Price', data: prices, borderColor: '#22c55e', backgroundColor: '#22c55e', spanGaps: true, yAxisID: 'y' },
+                    { label: 'Stock Volume', data: volumes, type: 'bar', backgroundColor: 'rgba(34, 197, 94, 0.3)', yAxisID: 'y1' }
+                ];
+                stockHistoryChart.update();
+
+                // Populate Strike dropdown
+                const strikes = [...new Set(globalOptionsData.map(d => d.strike))].sort((a,b) => a-b);
+                const strikeSel = document.getElementById('strikeSelect');
+                strikeSel.innerHTML = '<option value="">Select Strike</option>' + 
+                    strikes.map(s => `<option value="${s}">${s}</option>`).join('');
+
+                updateSnapshotCharts();
+                
+                // Reset history charts
+                ceHistoryChart.data.labels = [];
+                ceHistoryChart.data.datasets = [];
+                ceHistoryChart.update();
+
+                peHistoryChart.data.labels = [];
+                peHistoryChart.data.datasets = [];
+                peHistoryChart.update();
+            } catch (e) {
+                console.error("Error fetching options or stock data", e);
+            }
+        }
+
+        function onStrikeChange() {
+            const strike = document.getElementById('strikeSelect').value;
+            if (!strike) return;
+            
+            // Filter historical data for this specific strike
+            const strikeData = globalOptionsData.filter(d => d.strike == strike);
+            
+            // Group by timestamp
+            const timeMap = new Map();
+            strikeData.forEach(row => {
+                if (!timeMap.has(row.timestamp)) timeMap.set(row.timestamp, { CE: null, PE: null });
+                timeMap.get(row.timestamp)[row.type] = row;
+            });
+
+            // The data is already ordered by FH_TIMESTAMP_ORDER ASC from the backend
+            const labels = Array.from(timeMap.keys());
+            const ceData = labels.map(t => timeMap.get(t).CE || null);
+            const peData = labels.map(t => timeMap.get(t).PE || null);
+
+            const cePrice = ceData.map(d => d ? d.price : null);
+            const pePrice = peData.map(d => d ? d.price : null);
+            const ceVolume = ceData.map(d => d ? d.volume : null);
+            const peVolume = peData.map(d => d ? d.volume : null);
+
+            ceHistoryChart.data.labels = labels;
+            ceHistoryChart.data.datasets = [
+                { label: 'CE Premium', data: cePrice, borderColor: '#3b82f6', backgroundColor: '#3b82f6', spanGaps: true, yAxisID: 'y', rawData: ceData },
+                { label: 'CE Volume', data: ceVolume, type: 'bar', backgroundColor: 'rgba(59, 130, 246, 0.3)', yAxisID: 'y1' }
+            ];
+            ceHistoryChart.update();
+
+            peHistoryChart.data.labels = labels;
+            peHistoryChart.data.datasets = [
+                { label: 'PE Premium', data: pePrice, borderColor: '#ef4444', backgroundColor: '#ef4444', spanGaps: true, yAxisID: 'y', rawData: peData },
+                { label: 'PE Volume', data: peVolume, type: 'bar', backgroundColor: 'rgba(239, 68, 68, 0.3)', yAxisID: 'y1' }
+            ];
+            peHistoryChart.update();
+        }
+
+        function updateSnapshotCharts() {
+            // Map to store only the LATEST row for each strike type
+            const strikeMap = new Map();
+            
+            globalOptionsData.forEach(row => {
+                if (!strikeMap.has(row.strike)) {
+                    strikeMap.set(row.strike, { CE: {}, PE: {} });
+                }
+                // Because data is sorted chronologically by backend, overwriting leaves the latest row!
+                strikeMap.get(row.strike)[row.type] = row;
+            });
+
+            const labels = Array.from(strikeMap.keys()).sort((a,b) => a-b);
+            
+            const ceOI = labels.map(s => strikeMap.get(s).CE?.oi || 0);
+            const peOI = labels.map(s => strikeMap.get(s).PE?.oi || 0);
+            
+            const ceVol = labels.map(s => strikeMap.get(s).CE?.volume || 0);
+            const peVol = labels.map(s => strikeMap.get(s).PE?.volume || 0);
+            
+            const cePrice = labels.map(s => strikeMap.get(s).CE?.price || null);
+            const pePrice = labels.map(s => strikeMap.get(s).PE?.price || null);
+
+            oiChart.data.labels = labels;
+            oiChart.data.datasets = [
+                { label: 'CE Open Interest', data: ceOI, backgroundColor: '#3b82f6', borderRadius: 4 },
+                { label: 'PE Open Interest', data: peOI, backgroundColor: '#ef4444', borderRadius: 4 }
+            ];
+            oiChart.update();
+
+            volChart.data.labels = labels;
+            volChart.data.datasets = [
+                { label: 'CE Volume', data: ceVol, backgroundColor: 'rgba(59, 130, 246, 0.7)', borderRadius: 4 },
+                { label: 'PE Volume', data: peVol, backgroundColor: 'rgba(239, 68, 68, 0.7)', borderRadius: 4 }
+            ];
+            volChart.update();
+
+            priceChart.data.labels = labels;
+            priceChart.data.datasets = [
+                { label: 'CE Premium', data: cePrice, borderColor: '#3b82f6', backgroundColor: '#3b82f6', spanGaps: true },
+                { label: 'PE Premium', data: pePrice, borderColor: '#ef4444', backgroundColor: '#ef4444', spanGaps: true }
+            ];
+            priceChart.update();
+        }
+
+        window.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>

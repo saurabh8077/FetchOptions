@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Dynamic Options Engine</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Outfit', 'sans-serif'] },
+                    colors: {
+                        glass: 'rgba(15, 23, 42, 0.6)',
+                        glassBorder: 'rgba(255, 255, 255, 0.08)'
+                    },
+                    animation: {
+                        'pulse-fast': 'pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background: radial-gradient(circle at top right, #0f172a, #020617);
+            min-height: 100vh;
+        }
+        .glass-panel {
+            background: var(--tw-colors-glass);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--tw-colors-glassBorder);
+            border-radius: 1.25rem;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+        .glass-panel:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 15px 50px rgba(0, 0, 0, 0.6);
+        }
+        .flash-green { animation: flashG 0.8s ease-out; }
+        .flash-red { animation: flashR 0.8s ease-out; }
+        
+        @keyframes flashG { 
+            0% { background-color: rgba(34, 197, 94, 0.4); } 
+            100% { background-color: transparent; } 
+        }
+        @keyframes flashR { 
+            0% { background-color: rgba(239, 68, 68, 0.4); } 
+            100% { background-color: transparent; } 
+        }
+        
+        .table-row {
+            transition: all 0.2s ease;
+        }
+        .table-row:hover {
+            background: rgba(255, 255, 255, 0.03);
+        }
+    </style>
+</head>
+<body class="text-slate-200 antialiased p-4 md:p-8">
+
+    <div class="max-w-screen-2xl mx-auto space-y-8">
+        
+        <!-- Header -->
+        <header class="flex flex-col md:flex-row justify-between items-center glass-panel p-6 md:px-10">
+            <div class="flex items-center gap-5">
+                <div class="relative flex h-5 w-5">
+                  <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span class="relative inline-flex rounded-full h-5 w-5 bg-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.8)]"></span>
+                </div>
+                <div>
+                    <h1 class="text-3xl md:text-4xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-emerald-400 to-cyan-500 tracking-tight">
+                        Live Dynamic Engine
+                    </h1>
+                    <p class="text-slate-400 text-sm mt-1 font-medium tracking-wide">Autonomous 1-Minute OTM Volume Scanner</p>
+                </div>
+            </div>
+            
+            <div class="mt-4 md:mt-0 text-right bg-slate-900/50 px-5 py-3 rounded-xl border border-slate-700/50">
+                <p class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Last Engine Sync</p>
+                <p id="lastSyncTime" class="text-lg font-mono text-cyan-400 drop-shadow-md">Awaiting...</p>
+            </div>
+        </header>
+
+        <!-- Tables Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            
+            <!-- CE Table -->
+            <div class="glass-panel overflow-hidden flex flex-col">
+                <div class="bg-gradient-to-r from-blue-900/40 to-transparent p-5 border-b border-blue-900/30">
+                    <h3 class="text-xl font-semibold text-blue-400 drop-shadow-md flex items-center gap-2">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path></svg>
+                        Top CE Yields
+                    </h3>
+                    <p class="text-xs text-blue-200/50 mt-1">15% - 25% OTM Bracket</p>
+                </div>
+                <div class="p-0 flex-1 overflow-auto">
+                    <table class="w-full text-sm text-left">
+                        <thead class="text-xs text-slate-400 bg-slate-900/80 uppercase tracking-wider">
+                            <tr>
+                                <th class="px-5 py-4 font-semibold">Symbol</th>
+                                <th class="px-5 py-4 font-semibold text-right">Strike</th>
+                                <th class="px-5 py-4 font-semibold text-right">Yield</th>
+                            </tr>
+                        </thead>
+                        <tbody id="ceYieldsBody" class="divide-y divide-slate-800/60 font-mono text-[15px]">
+                            <tr><td colspan="3" class="px-5 py-10 text-center text-slate-500 italic">Awaiting Engine Cycle...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- PE Table -->
+            <div class="glass-panel overflow-hidden flex flex-col">
+                <div class="bg-gradient-to-r from-red-900/40 to-transparent p-5 border-b border-red-900/30">
+                    <h3 class="text-xl font-semibold text-red-400 drop-shadow-md flex items-center gap-2">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 17h8m0 0V9m0 8l-8-8-4 4-6-6"></path></svg>
+                        Top PE Yields
+                    </h3>
+                    <p class="text-xs text-red-200/50 mt-1">15% - 25% OTM Bracket</p>
+                </div>
+                <div class="p-0 flex-1 overflow-auto">
+                    <table class="w-full text-sm text-left">
+                        <thead class="text-xs text-slate-400 bg-slate-900/80 uppercase tracking-wider">
+                            <tr>
+                                <th class="px-5 py-4 font-semibold">Symbol</th>
+                                <th class="px-5 py-4 font-semibold text-right">Strike</th>
+                                <th class="px-5 py-4 font-semibold text-right">Yield</th>
+                            </tr>
+                        </thead>
+                        <tbody id="peYieldsBody" class="divide-y divide-slate-800/60 font-mono text-[15px]">
+                            <tr><td colspan="3" class="px-5 py-10 text-center text-slate-500 italic">Awaiting Engine Cycle...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Combined Table -->
+            <div class="glass-panel overflow-hidden flex flex-col">
+                <div class="bg-gradient-to-r from-purple-900/40 to-transparent p-5 border-b border-purple-900/30">
+                    <h3 class="text-xl font-semibold text-purple-400 drop-shadow-md flex items-center gap-2">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
+                        Top Combined Strangles
+                    </h3>
+                    <p class="text-xs text-purple-200/50 mt-1">Maximum Combined Yield</p>
+                </div>
+                <div class="p-0 flex-1 overflow-auto">
+                    <table class="w-full text-sm text-left">
+                        <thead class="text-xs text-slate-400 bg-slate-900/80 uppercase tracking-wider">
+                            <tr>
+                                <th class="px-5 py-4 font-semibold">Symbol / Pair</th>
+                                <th class="px-5 py-4 font-semibold text-right">Comb. Yield</th>
+                            </tr>
+                        </thead>
+                        <tbody id="combinedYieldsBody" class="divide-y divide-slate-800/60 font-mono text-[15px]">
+                            <tr><td colspan="2" class="px-5 py-10 text-center text-slate-500 italic">Awaiting Engine Cycle...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        let previousData = {};
+
+        function fetchDynamicYields() {
+            fetch(`/api/dynamicYields?t=${Date.now()}`)
+                .then(res => res.json())
+                .then(data => {
+                    if(!data || data.length === 0) return;
+                    
+                    document.getElementById('lastSyncTime').innerText = new Date().toLocaleTimeString();
+                    
+                    const ceSorted = [...data].sort((a,b) => b.ceYield - a.ceYield).slice(0, 15);
+                    const peSorted = [...data].sort((a,b) => b.peYield - a.peYield).slice(0, 15);
+                    const combinedSorted = [...data].sort((a,b) => b.combinedYield - a.combinedYield).slice(0, 15);
+                    
+                    renderTable('ceYieldsBody', ceSorted, 'ceYield', 'ceStrike', 'text-blue-300');
+                    renderTable('peYieldsBody', peSorted, 'peYield', 'peStrike', 'text-red-300');
+                    renderCombinedTable('combinedYieldsBody', combinedSorted);
+                })
+                .catch(err => console.error("Dynamic yields fetch error:", err));
+        }
+
+        function renderTable(bodyId, sortedData, yieldKey, strikeKey, strikeColorClass) {
+            const body = document.getElementById(bodyId);
+            let html = '';
+            sortedData.forEach(d => {
+                const yieldVal = d[yieldKey];
+                const strikeVal = d[strikeKey];
+                const key = bodyId + '_' + d.instrument;
+                
+                let flashClass = '';
+                if (previousData[key]) {
+                    if (yieldVal > previousData[key]) flashClass = 'flash-green';
+                    else if (yieldVal < previousData[key]) flashClass = 'flash-red';
+                }
+                previousData[key] = yieldVal;
+
+                html += `
+                    <tr class="table-row ${flashClass}">
+                        <td class="px-5 py-4 font-semibold text-slate-100 flex items-center gap-2">
+                            ${d.instrument}
+                        </td>
+                        <td class="px-5 py-4 text-right ${strikeColorClass}">${strikeVal}</td>
+                        <td class="px-5 py-4 text-right text-emerald-400 font-bold">${yieldVal ? yieldVal.toFixed(2) + '%' : '-'}</td>
+                    </tr>
+                `;
+            });
+            body.innerHTML = html;
+        }
+
+        function renderCombinedTable(bodyId, sortedData) {
+            const body = document.getElementById(bodyId);
+            let html = '';
+            sortedData.forEach(d => {
+                const yieldVal = d.combinedYield;
+                const key = bodyId + '_' + d.instrument;
+                
+                let flashClass = '';
+                if (previousData[key]) {
+                    if (yieldVal > previousData[key]) flashClass = 'flash-green';
+                    else if (yieldVal < previousData[key]) flashClass = 'flash-red';
+                }
+                previousData[key] = yieldVal;
+
+                html += `
+                    <tr class="table-row ${flashClass}">
+                        <td class="px-5 py-3">
+                            <div class="font-semibold text-slate-100">${d.instrument}</div>
+                            <div class="text-xs text-slate-500 mt-1">
+                                <span class="text-red-400/80">${d.peStrike} PE</span> &middot; 
+                                <span class="text-blue-400/80">${d.ceStrike} CE</span>
+                            </div>
+                        </td>
+                        <td class="px-5 py-3 text-right text-emerald-400 font-bold align-middle text-lg">${yieldVal ? yieldVal.toFixed(2) + '%' : '-'}</td>
+                    </tr>
+                `;
+            });
+            body.innerHTML = html;
+        }
+
+        setInterval(fetchDynamicYields, 3000);
+        fetchDynamicYields();
+    </script>
+</body>
+</html>

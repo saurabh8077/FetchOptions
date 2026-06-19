@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Strangle Yield Dashboard</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        glass: 'rgba(255, 255, 255, 0.05)',
+                        glassBorder: 'rgba(255, 255, 255, 0.1)'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background: radial-gradient(circle at top left, #1e293b, #0f172a);
+            min-height: 100vh;
+        }
+        .glass-panel {
+            background: var(--tw-colors-glass);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--tw-colors-glassBorder);
+            border-radius: 1rem;
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+        }
+        select {
+            background: rgba(15, 23, 42, 0.8);
+            color: white;
+            border: 1px solid rgba(255,255,255,0.2);
+            padding: 0.5rem 1rem;
+            border-radius: 0.5rem;
+            outline: none;
+            transition: border-color 0.2s;
+            min-width: 140px;
+        }
+        select:focus {
+            border-color: #3b82f6;
+        }
+    </style>
+</head>
+<body class="text-slate-200 antialiased p-6">
+
+    <div class="max-w-7xl mx-auto space-y-6">
+        
+        <header class="flex flex-col md:flex-row justify-between items-start md:items-center glass-panel p-6 gap-4">
+            <div>
+                <h1 class="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-green-500">
+                    Strangle Yields Visualizer
+                </h1>
+                <p class="text-slate-400 text-sm mt-1">High Probability Options Selling</p>
+            </div>
+            
+            <div class="flex flex-wrap items-center gap-4">
+                <div class="flex flex-col">
+                    <label class="text-xs text-slate-400 mb-1">Filter Slab %</label>
+                    <select id="slabFilter" class="bg-slate-700 text-white px-3 py-1 rounded" onchange="applySlabFilter()">
+                        <option value="All">All</option>
+                        <option value="10">10%</option>
+                        <option value="15">15%</option>
+                        <option value="20" selected>20%</option>
+                        <option value="25">25%</option>
+                        <option value="30">30%</option>
+                    </select>
+                </div>
+                <div class="flex flex-col">
+                    <label class="text-xs text-slate-400 mb-1">Live Chart Metric</label>
+                    <select id="liveMetricFilter" class="bg-slate-700 text-white px-3 py-1 rounded">
+                        <option value="ltp" selected>LTP</option>
+                        <option value="bid">Max Buy Price (Best Bid)</option>
+                        <option value="ask">Min Sell Price (Best Ask)</option>
+                    </select>
+                </div>
+                <div id="selectedInfo" class="hidden text-right">
+                    <p class="text-xs text-slate-400">Selected Instrument</p>
+                    <p id="selectedName" class="text-lg font-bold text-white"></p>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Yields Chart -->
+        <div class="glass-panel p-6">
+            <h2 class="text-lg font-semibold mb-4 text-white">Strangle Yield Opportunities</h2>
+            <div class="relative h-96">
+                <canvas id="yieldsChart"></canvas>
+            </div>
+            <p class="text-xs text-slate-400 mt-4 text-center">Click on any bar to load 30-day historical analysis</p>
+        </div>
+
+        <!-- Historical Trend Charts (Hidden initially) -->
+        <div id="historyPanel" class="hidden grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- CE History -->
+            <div class="glass-panel p-6">
+                <h2 id="ceChartTitle" class="text-lg font-semibold mb-4 text-blue-400">CE History</h2>
+                <div class="relative h-80">
+                    <canvas id="ceHistoryChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Stock History -->
+            <div class="glass-panel p-6">
+                <h2 id="stockChartTitle" class="text-lg font-semibold mb-4 text-green-400">Underlying History</h2>
+                <div class="relative h-80">
+                    <canvas id="stockHistoryChart"></canvas>
+                </div>
+            </div>
+
+            <!-- PE History -->
+            <div class="glass-panel p-6">
+                <h2 id="peChartTitle" class="text-lg font-semibold mb-4 text-red-400">PE History</h2>
+                <div class="relative h-80">
+                    <canvas id="peHistoryChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Live Depth Modal -->
+    <div id="depthModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
+        <div class="glass-panel p-6 w-full max-w-lg relative">
+            <button onclick="closeDepthModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+            <h2 id="depthTitle" class="text-xl font-bold mb-1 text-white">Live Market Depth</h2>
+            <p id="depthLtp" class="text-sm text-green-400 font-semibold mb-4">LTP: --</p>
+            
+            <div class="grid grid-cols-2 gap-4">
+                <!-- Bids -->
+                <div>
+                    <h3 class="text-sm font-semibold text-blue-400 mb-2 border-b border-blue-900/50 pb-1">Bids (Buyers)</h3>
+                    <div class="grid grid-cols-3 text-xs text-slate-400 font-semibold mb-1">
+                        <div>Orders</div><div>Qty</div><div class="text-right">Price</div>
+                    </div>
+                    <div id="bidsList" class="space-y-1 text-sm text-white">
+                        <!-- Populated via JS -->
+                    </div>
+                </div>
+                <!-- Asks -->
+                <div>
+                    <h3 class="text-sm font-semibold text-red-400 mb-2 border-b border-red-900/50 pb-1">Asks (Sellers)</h3>
+                    <div class="grid grid-cols-3 text-xs text-slate-400 font-semibold mb-1">
+                        <div>Price</div><div>Qty</div><div class="text-right">Orders</div>
+                    </div>
+                    <div id="asksList" class="space-y-1 text-sm text-white">
+                        <!-- Populated via JS -->
+                    </div>
+                </div>
+            </div>
+            <div class="mt-4 pt-3 border-t border-slate-700/50 flex justify-between text-xs text-slate-400">
+                <div id="depthOhlc">O: -- | H: -- | L: -- | C: --</div>
+                <div id="depthVol">Vol: --</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let yieldsChart, ceHistoryChart, stockHistoryChart, peHistoryChart;
+        let globalStranglesData = [];
+        let filteredStranglesData = [];
+        let globalBulkPollInterval = null;
+
+        const commonOptions = {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { labels: { color: '#cbd5e1' } },
+                tooltip: { mode: 'index', intersect: false, backgroundColor: 'rgba(15, 23, 42, 0.9)' }
+            },
+            scales: {
+                x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } }
+            }
+        };
+
+        const historyOptions = {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { labels: { color: '#cbd5e1' } },
+                tooltip: { 
+                    mode: 'index', 
+                    intersect: false, 
+                    backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                    callbacks: {
+                        label: function(context) {
+                            let label = context.dataset.label || '';
+                            if (label) label += ': ';
+                            if (context.parsed.y !== null) label += context.parsed.y;
+                            
+                            if (label.includes('Premium')) {
+                                const rawData = context.chart.data.datasets[context.datasetIndex].rawData;
+                                if (rawData && rawData[context.dataIndex]) {
+                                    const d = rawData[context.dataIndex];
+                                    label += `  (O: ${d.open}, H: ${d.high}, L: ${d.low}, C: ${d.price})`;
+                                }
+                            }
+                            return label;
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' } },
+                y: { 
+                    type: 'linear', display: true, position: 'left',
+                    ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.05)' }
+                },
+                y1: {
+                    type: 'linear', display: true, position: 'right',
+                    ticks: { color: '#94a3b8' }, grid: { drawOnChartArea: false }
+                }
+            }
+        };
+
+        async function init() {
+            initCharts();
+            await fetchStrangles();
+        }
+
+        function initCharts() {
+            const ctxYields = document.getElementById('yieldsChart').getContext('2d');
+            yieldsChart = new Chart(ctxYields, {
+                type: 'bar',
+                data: { 
+                    labels: [], 
+                    datasets: [
+                        {
+                            label: 'PE Premium (Historical)',
+                            data: [],
+                            backgroundColor: 'rgba(239, 68, 68, 0.8)',
+                            stack: 'Stack 0',
+                            yAxisID: 'y'
+                        },
+                        {
+                            label: 'CE Premium (Historical)',
+                            data: [],
+                            backgroundColor: 'rgba(59, 130, 246, 0.8)',
+                            stack: 'Stack 0',
+                            yAxisID: 'y'
+                        },
+                        {
+                            label: 'Live PE Premium (₹)',
+                            data: [],
+                            backgroundColor: [], // light red array
+                            stack: 'Stack 1',
+                            yAxisID: 'yPremium'
+                        },
+                        {
+                            label: 'Live CE Premium (₹)',
+                            data: [],
+                            backgroundColor: [], // light blue array
+                            stack: 'Stack 1',
+                            yAxisID: 'yPremium'
+                        },
+                        {
+                            label: 'Combined Margin (Lakhs)',
+                            data: [],
+                            type: 'line',
+                            borderColor: 'rgba(16, 185, 129, 1)',
+                            borderWidth: 2,
+                            yAxisID: 'y1'
+                        }
+                    ] 
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    onClick: (e, elements) => {
+                        if (elements.length > 0) {
+                            const index = elements[0].index;
+                            handleBarClick(index);
+                        }
+                    },
+                    plugins: {
+                        legend: { labels: { color: '#cbd5e1' } },
+                        tooltip: { 
+                            mode: 'index', 
+                            intersect: false, 
+                            backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                            callbacks: {
+                                afterBody: function(context) {
+                                    if (context.length > 0) {
+                                        const index = context[0].dataIndex;
+                                        const data = filteredStranglesData[index];
+                                        if (data) {
+                                            const lines = [];
+                                            if (data.premium !== undefined) lines.push(`Combined Premium: ${data.premium.toFixed(2)}`);
+                                            if (data.ce_ltp !== undefined) lines.push(`CE LTP: ${data.ce_ltp.toFixed(2)}`);
+                                            if (data.pe_ltp !== undefined) lines.push(`PE LTP: ${data.pe_ltp.toFixed(2)}`);
+                                            return lines;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: { 
+                            stacked: true, 
+                            ticks: { color: '#94a3b8' }, 
+                            grid: { color: 'rgba(255,255,255,0.05)' } 
+                        },
+                        y: { 
+                            stacked: true,
+                            position: 'left',
+                            title: { display: true, text: 'Yield %', color: '#94a3b8' },
+                            grid: { color: 'rgba(255, 255, 255, 0.1)' },
+                            ticks: { color: '#94a3b8' }
+                        },
+                        yPremium: {
+                            position: 'right',
+                            title: { display: true, text: 'Live Premium (₹)', color: '#60a5fa' },
+                            grid: { drawOnChartArea: false },
+                            ticks: { color: '#60a5fa' }
+                        },
+                        y1: {
+                            position: 'right',
+                            title: { display: true, text: 'Margin (Lakhs)', color: '#10b981' },
+                            grid: { drawOnChartArea: false },
+                            ticks: { color: '#10b981' }
+                        }
+                    }
+                }
+            });
+
+            ceHistoryChart = new Chart(document.getElementById('ceHistoryChart').getContext('2d'), {
+                type: 'line', data: { labels: [], datasets: [] }, options: { ...historyOptions, elements: { line: { tension: 0.4 }, point: { radius: 4 } } }
+            });
+
+            stockHistoryChart = new Chart(document.getElementById('stockHistoryChart').getContext('2d'), {
+                type: 'line', data: { labels: [], datasets: [] }, options: { ...historyOptions, elements: { line: { tension: 0.4 }, point: { radius: 4 } } }
+            });
+
+            peHistoryChart = new Chart(document.getElementById('peHistoryChart').getContext('2d'), {
+                type: 'line', data: { labels: [], datasets: [] }, options: { ...historyOptions, elements: { line: { tension: 0.4 }, point: { radius: 4 } } }
+            });
+        }
+
+        async function fetchStrangles() {
+            try {
+                const res = await fetch('/api/strangles');
+                globalStranglesData = await res.json();
+                
+                // Populate default filter
+                applySlabFilter();
+                
+                // Start live chart update loop
+                if (!globalBulkPollInterval) {
+                    globalBulkPollInterval = setInterval(async () => {
+                        try {
+                            const bulkRes = await fetch(`/api/liveDataBulk?t=${new Date().getTime()}`);
+                            const liveDataMap = await bulkRes.json();
+                            
+                            if (yieldsChart && yieldsChart.data.datasets.length >= 4) {
+                                const metric = document.getElementById('liveMetricFilter').value;
+                                
+                                const newPeData = filteredStranglesData.map(d => {
+                                    const liveObj = liveDataMap[d.pe_token];
+                                    return liveObj ? liveObj[metric] : d.pe_ltp;
+                                });
+                                const newCeData = filteredStranglesData.map(d => {
+                                    const liveObj = liveDataMap[d.ce_token];
+                                    return liveObj ? liveObj[metric] : d.ce_ltp;
+                                });
+                                
+                                let chartNeedsUpdate = false;
+                                const currentPeData = yieldsChart.data.datasets[2].data;
+                                const currentCeData = yieldsChart.data.datasets[3].data;
+                                
+                                for (let i = 0; i < newPeData.length; i++) {
+                                    if (newPeData[i] !== currentPeData[i] && currentPeData[i] !== undefined) {
+                                        const isUp = newPeData[i] > currentPeData[i];
+                                        yieldsChart.data.datasets[2].backgroundColor[i] = isUp ? 'rgba(34, 197, 94, 1)' : 'rgba(249, 115, 22, 1)';
+                                        
+                                        setTimeout(() => {
+                                            if (yieldsChart && yieldsChart.data.datasets[2]) {
+                                                yieldsChart.data.datasets[2].backgroundColor[i] = 'rgba(248, 113, 113, 0.9)';
+                                                yieldsChart.update('none');
+                                            }
+                                        }, 600);
+                                        chartNeedsUpdate = true;
+                                    }
+                                    
+                                    if (newCeData[i] !== currentCeData[i] && currentCeData[i] !== undefined) {
+                                        const isUp = newCeData[i] > currentCeData[i];
+                                        yieldsChart.data.datasets[3].backgroundColor[i] = isUp ? 'rgba(34, 197, 94, 1)' : 'rgba(249, 115, 22, 1)';
+                                        
+                                        setTimeout(() => {
+                                            if (yieldsChart && yieldsChart.data.datasets[3]) {
+                                                yieldsChart.data.datasets[3].backgroundColor[i] = 'rgba(96, 165, 250, 0.9)';
+                                                yieldsChart.update('none');
+                                            }
+                                        }, 600);
+                                        chartNeedsUpdate = true;
+                                    }
+                                }
+                                
+                                yieldsChart.data.datasets[2].data = newPeData;
+                                yieldsChart.data.datasets[3].data = newCeData;
+                                yieldsChart.update('none');
+                            }
+                        } catch (e) {
+                            console.error("Bulk poll error", e);
+                        }
+                    }, 1000);
+                }
+            } catch (e) {
+                console.error("Error fetching strangles", e);
+            }
+        }
+
+        function applySlabFilter() {
+            const val = document.getElementById('slabFilter').value;
+            if (val === 'All') {
+                filteredStranglesData = globalStranglesData;
+            } else {
+                const slab = parseFloat(val);
+                filteredStranglesData = globalStranglesData.filter(d => d.slab_pct === slab);
+            }
+            renderYieldsChart(filteredStranglesData);
+            
+            // Bulk subscribe to all currently displayed tokens
+            const tokens = [];
+            filteredStranglesData.forEach(d => {
+                if (d.pe_token) tokens.push(d.pe_token);
+                if (d.ce_token) tokens.push(d.ce_token);
+            });
+            fetch(`/api/liveSubscribeBulk?tokens=${tokens.join(',')}`)
+                .catch(e => console.error("Bulk sub error", e));
+        }
+
+        function renderYieldsChart(data) {
+            const labels = data.map(d => d.instrument);
+            const peYields = data.map(d => d.yield_pct * (d.pe_pct / 100));
+            const ceYields = data.map(d => d.yield_pct * (d.ce_pct / 100));
+            const peLtp = data.map(d => d.pe_ltp);
+            const ceLtp = data.map(d => d.ce_ltp);
+            const margins = data.map(d => d.margin / 100000);
+
+            yieldsChart.data.labels = labels;
+            yieldsChart.data.datasets[0].data = peYields;
+            yieldsChart.data.datasets[1].data = ceYields;
+            yieldsChart.data.datasets[2].data = peLtp;
+            yieldsChart.data.datasets[2].backgroundColor = data.map(() => 'rgba(248, 113, 113, 0.9)');
+            yieldsChart.data.datasets[3].data = ceLtp;
+            yieldsChart.data.datasets[3].backgroundColor = data.map(() => 'rgba(96, 165, 250, 0.9)');
+            yieldsChart.data.datasets[4].data = margins;
+            yieldsChart.update();
+        }
+
+        async function handleBarClick(index) {
+            const data = filteredStranglesData[index];
+            if (!data) return;
+
+            document.getElementById('historyPanel').className = "grid grid-cols-1 lg:grid-cols-3 gap-6";
+            
+            document.getElementById('selectedInfo').classList.remove('hidden');
+            document.getElementById('selectedName').textContent = `${data.instrument} | Expiry: ${data.expiry}`;
+
+            document.getElementById('ceChartTitle').textContent = `CE History (${data.ce_strike})`;
+            document.getElementById('peChartTitle').textContent = `PE History (${data.pe_strike})`;
+
+            try {
+                // 1. Fetch Options Data
+                const optRes = await fetch(`/api/options?symbol=${data.instrument}&expiry=${data.expiry}`);
+                const optionsData = await optRes.json();
+
+                // 2. Fetch Stock History
+                const stockRes = await fetch(`/api/stockHistory?symbol=${data.instrument}&expiry=${data.expiry}`);
+                const stockData = await stockRes.json();
+
+                renderStockChart(stockData);
+                renderOptionsCharts(optionsData, data.ce_strike, data.pe_strike);
+
+                // Scroll to history panel smoothly
+                document.getElementById('historyPanel').scrollIntoView({ behavior: 'smooth' });
+
+                // Open Live Depth Modal if token is available
+                if (data.pe_token) {
+                    openDepthModal(data.instrument, data.pe_token);
+                }
+            } catch (e) {
+                console.error("Error fetching drilldown data", e);
+            }
+        }
+
+        let livePollingInterval = null;
+
+        async function openDepthModal(instrument, token) {
+            document.getElementById('depthModal').classList.remove('hidden');
+            document.getElementById('depthTitle').textContent = `Live Depth: ${instrument} (PE Strike)`;
+            
+            // Start Polling loop
+            if (livePollingInterval) clearInterval(livePollingInterval);
+            
+            livePollingInterval = setInterval(async () => {
+                try {
+                    const res = await fetch(`/api/liveData?token=${token}`);
+                    const depthData = await res.json();
+                    if (depthData && depthData.ltp) {
+                        updateDepthUI(depthData);
+                    }
+                } catch (e) {
+                    console.error("Live fetch error", e);
+                }
+            }, 500); // Poll every 500ms
+        }
+
+        function closeDepthModal() {
+            document.getElementById('depthModal').classList.add('hidden');
+            if (livePollingInterval) {
+                clearInterval(livePollingInterval);
+                livePollingInterval = null;
+            }
+        }
+
+        function updateDepthUI(data) {
+            document.getElementById('depthLtp').textContent = `LTP: ₹${data.ltp.toFixed(2)}`;
+            document.getElementById('depthOhlc').textContent = `O: ${data.open.toFixed(2)} | H: ${data.high.toFixed(2)} | L: ${data.low.toFixed(2)} | C: ${data.close.toFixed(2)}`;
+            document.getElementById('depthVol').textContent = `Vol: ${data.volume}`;
+            
+            const bidsDiv = document.getElementById('bidsList');
+            bidsDiv.innerHTML = data.bids.map(b => `
+                <div class="grid grid-cols-3">
+                    <div class="text-blue-300/80">${b.orders}</div>
+                    <div class="text-blue-100">${b.qty}</div>
+                    <div class="text-right text-blue-400 font-semibold">${b.price.toFixed(2)}</div>
+                </div>
+            `).join('');
+
+            const asksDiv = document.getElementById('asksList');
+            asksDiv.innerHTML = data.asks.map(a => `
+                <div class="grid grid-cols-3">
+                    <div class="text-red-400 font-semibold">${a.price.toFixed(2)}</div>
+                    <div class="text-red-100">${a.qty}</div>
+                    <div class="text-right text-red-300/80">${a.orders}</div>
+                </div>
+            `).join('');
+        }
+
+        function renderStockChart(stockData) {
+            const labels = stockData.map(d => d.timestamp);
+            const prices = stockData.map(d => d.price);
+            const volumes = stockData.map(d => d.volume);
+
+            stockHistoryChart.data.labels = labels;
+            stockHistoryChart.data.datasets = [
+                { label: 'Stock Price', data: prices, borderColor: '#22c55e', backgroundColor: '#22c55e', spanGaps: true, yAxisID: 'y' },
+                { label: 'Stock Volume', data: volumes, type: 'bar', backgroundColor: 'rgba(34, 197, 94, 0.3)', yAxisID: 'y1' }
+            ];
+            stockHistoryChart.update();
+        }
+
+        function renderOptionsCharts(optionsData, ceStrike, peStrike) {
+            const ceRows = optionsData.filter(d => d.strike == ceStrike && d.type === 'CE');
+            const peRows = optionsData.filter(d => d.strike == peStrike && d.type === 'PE');
+
+            // Map by timestamp just in case
+            const ceMap = new Map(), peMap = new Map();
+            ceRows.forEach(r => ceMap.set(r.timestamp, r));
+            peRows.forEach(r => peMap.set(r.timestamp, r));
+
+            // To align perfectly, we use a combined sorted unique timestamp list
+            const allTimes = [...new Set([...ceMap.keys(), ...peMap.keys()])].sort();
+
+            const ceData = allTimes.map(t => ceMap.get(t) || null);
+            const peData = allTimes.map(t => peMap.get(t) || null);
+
+            // CE Chart
+            ceHistoryChart.data.labels = allTimes;
+            ceHistoryChart.data.datasets = [
+                { label: 'CE Premium', data: ceData.map(d => d ? d.price : null), borderColor: '#3b82f6', backgroundColor: '#3b82f6', spanGaps: true, yAxisID: 'y', rawData: ceData },
+                { label: 'CE Volume', data: ceData.map(d => d ? d.volume : null), type: 'bar', backgroundColor: 'rgba(59, 130, 246, 0.3)', yAxisID: 'y1' }
+            ];
+            ceHistoryChart.update();
+
+            // PE Chart
+            peHistoryChart.data.labels = allTimes;
+            peHistoryChart.data.datasets = [
+                { label: 'PE Premium', data: peData.map(d => d ? d.price : null), borderColor: '#ef4444', backgroundColor: '#ef4444', spanGaps: true, yAxisID: 'y', rawData: peData },
+                { label: 'PE Volume', data: peData.map(d => d ? d.volume : null), type: 'bar', backgroundColor: 'rgba(239, 68, 68, 0.3)', yAxisID: 'y1' }
+            ];
+            peHistoryChart.update();
+        }
+
+        window.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
